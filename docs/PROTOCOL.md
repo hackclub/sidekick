@@ -108,10 +108,31 @@ A **project** is the primary entity - the thing a participant is building. It ha
 | `hackatimeId`          | `string`   | No       | Hackatime user identifier - Slack ID, HCA ID, or Hackatime numeric ID. If omitted, Sidekick falls back to `authorId` for Hackatime lookups. |
 | `hackatimeProjectKeys` | `string[]` | Yes      | Hackatime project keys to aggregate. Empty array if not using Hackatime.                                                                    |
 | `hackatimeStartDate`   | `string`   | No       | ISO date (`YYYY-MM-DD`). When set, Sidekick only counts Hackatime activity on or after this date when aggregating hours - send your event's start date so pre-event time on reused Hackatime projects doesn't inflate totals. Omit to count all-time. Also rendered as a cutoff marker in the reviewer's Hackatime day list, with pre-cutoff days dimmed. |
+| `hindsight`            | `object`   | No       | Where the project's time lives on Hindsight (see below). Omit if not using Hindsight. |
 | `ships`                | `Ship[]`   | Yes      | All submissions for this project, ordered chronologically.                                                                                  |
 | `tags`                 | `ProjectTag[]` | No   | Colored labels shown on the review queue (see below). Omit or send `[]` for none.                                                            |
 | `platformUrl`          | `string`   | No       | The project's own page on your program's site. When set, the review page shows an "Open in <program>" button next to "Copy JSON".          |
 | `metadata`             | `object`   | No       | Any program-specific extra data. Sidekick preserves but doesn't interpret it.                                                               |
+
+#### Hindsight
+
+If your participants track their time with Hindsight, send `hindsight` and Sidekick reads the project's time from Hindsight's Review API next to Hackatime's. A project may send both.
+
+```json
+"hindsight": {
+  "projects": ["comet-chat"],
+  "userId": "U05ABCDEF",
+  "startDate": "2026-05-01"
+}
+```
+
+| Field       | Type       | Required | Description |
+| ----------- | ---------- | -------- | ----------- |
+| `projects`  | `string[]` | Yes      | Hindsight project names to total, matched ignoring case. At most 50. |
+| `userId`    | `string`   | No       | Hindsight user - Slack ID, HCA ID, Hindsight user ID or username. If omitted, Sidekick uses `authorId`. |
+| `startDate` | `string`   | No       | ISO date (`YYYY-MM-DD`). When set, only time on or after this date counts, as with `hackatimeStartDate`. Omit to count the last 366 days. |
+
+Hindsight's time is **Effort**: Hands-on (typing, prompting) plus Watching (an agent working while the author follows along). Time agents spend unattended is shown to reviewers but never counted. Sidekick counts the time up to the submission of the ship under review. When Hindsight has the author's time, the review page's hour breakdown and Sidekick's checks start from Effort; otherwise they use Hackatime.
 
 #### Project Tags
 

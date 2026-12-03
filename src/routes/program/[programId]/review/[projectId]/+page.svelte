@@ -9,6 +9,7 @@
 	const log = createLogger('ReviewPage');
 	import UserCard from '$lib/components/ui/UserCard.svelte';
 	import HourBreakdown from '$lib/components/review/HourBreakdown.svelte';
+	import HindsightCard from '$lib/components/review/HindsightCard.svelte';
 	import ProjectCard from '$lib/components/review/ProjectCard.svelte';
 	import CheckList from '$lib/components/review/CheckList.svelte';
 	import Timeline from '$lib/components/review/Timeline.svelte';
@@ -18,6 +19,7 @@
 	import AirtableApprovalWarning from '$lib/components/review/AirtableApprovalWarning.svelte';
 	import type { AirtableMatch } from '$lib/review/airtable.js';
 	import HackatimeViewer from '$lib/components/review/HackatimeViewer.svelte';
+	import HindsightViewer from '$lib/components/review/HindsightViewer.svelte';
 	import OtherProjects from '$lib/components/review/OtherProjects.svelte';
 	import ProjectTags from '$lib/components/review/ProjectTags.svelte';
 	import ReviewViewers from '$lib/components/review/ReviewViewers.svelte';
@@ -112,6 +114,7 @@
 	});
 
 	let hackatime = $state<Awaited<typeof data.hackatimeData> | null>(null);
+	let hindsight = $state<Awaited<typeof data.hindsightData> | null>(null);
 	let airtable = $state<Awaited<typeof data.airtableData> | null>(null);
 	let github = $state<Awaited<typeof data.githubData> | null>(null);
 	let lapse = $state<Awaited<typeof data.lapseData> | null>(null);
@@ -123,6 +126,12 @@
 		hackatime = null;
 		data.hackatimeData.then((v) => {
 			hackatime = v;
+		});
+	});
+	$effect(() => {
+		hindsight = null;
+		data.hindsightData.then((v) => {
+			hindsight = v;
 		});
 	});
 	$effect(() => {
@@ -161,6 +170,41 @@
 			userNote = v;
 		});
 	});
+
+	// The time the hour breakdown starts from: Hindsight's Effort when Hindsight
+	// has the author's time (it already leaves unattended agent time out, so it
+	// has no AI or browser deductions), otherwise Hackatime's. Matches check AT1.
+	const hindsightReport = $derived(hindsight?.status === 'ok' ? hindsight.report : null);
+	const trackedTimeLoading = $derived(
+		data.readsHindsight
+			? hindsight === null || (hindsightReport === null && hackatime === null)
+			: hackatime === null
+	);
+	const trackedTime = $derived.by(() => {
+		if (hindsightReport) {
+			return {
+				totalSeconds: hindsightReport.total.effortSeconds,
+				aiSeconds: 0,
+				browserSeconds: 0,
+				aiAndBrowserSeconds: 0,
+				truncated: false
+			};
+		}
+		return hackatime?.hackatime ?? null;
+	});
+
+	// The heartbeat column holds the Hackatime viewer, Hindsight's, or both.
+	const showsHackatimeViewer = $derived(
+		!!data.hackatimeUser && data.project.hackatimeProjectKeys.length > 0
+	);
+	// The day both viewers open on: the pending ship's, in the author's zone.
+	const submissionDate = $derived(
+		data.pendingShip?.submittedAt
+			? new Date(data.pendingShip.submittedAt).toLocaleDateString('sv-SE', {
+					timeZone: data.authorTimezone
+				})
+			: undefined
+	);
 
 	async function handleSaveUserNote(note: string): Promise<boolean> {
 		log.info('Saving user note', { userId: data.project.authorId, cleared: !note });
@@ -393,10 +437,10 @@
 			.reduce((max, s) => Math.max(max, s.hoursSubmitted), 0);
 		// Some programs (e.g. Beest) don't report claimed hours on pending ships
 		// and send 0 — treat the claim as unknown rather than "0 new hours", and
-		// estimate from Hackatime time minus what approved ships already covered.
+		// estimate from tracked time minus what approved ships already covered.
 		if (data.pendingShip.hoursSubmitted <= 0) {
-			if (lastApprovedCumulative <= 0 || !hackatime?.hackatime) return undefined;
-			return Math.max(0, hackatime.hackatime.totalSeconds / 3600 - lastApprovedCumulative);
+			if (lastApprovedCumulative <= 0 || !trackedTime) return undefined;
+			return Math.max(0, trackedTime.totalSeconds / 3600 - lastApprovedCumulative);
 		}
 		return Math.max(0, data.pendingShip.hoursSubmitted - lastApprovedCumulative);
 	});
@@ -422,20 +466,20 @@
 
 	const remainingHours = $derived.by(() => {
 		const delta = shippedDeltaHours;
-		if (!hackatime?.hackatime) return delta ?? 0;
-		const ht = hackatime.hackatime;
-		const totalH = ht.totalSeconds / 3600;
+		const time = trackedTime;
+		if (!time) return delta ?? 0;
+		const totalH = time.totalSeconds / 3600;
 		const baseH = delta != null ? Math.min(totalH, delta) : totalH;
 		// AI deduction: full exclusion, 2/3 (keep 1/3), or none. Browser deduction is
 		// incremental over any AI removal so the two never double-count their overlap.
 		const aiExcludedSeconds = excludeAi
-			? ht.aiSeconds
+			? time.aiSeconds
 			: partialAi
-				? Math.round(ht.aiSeconds * (2 / 3))
+				? Math.round(time.aiSeconds * (2 / 3))
 				: 0;
 		const anyAiExcluded = excludeAi || partialAi;
 		const browserExcludedSeconds = excludeBrowsers
-			? Math.max(0, anyAiExcluded ? ht.aiAndBrowserSeconds - ht.aiSeconds : ht.browserSeconds)
+			? Math.max(0, anyAiExcluded ? time.aiAndBrowserSeconds - time.aiSeconds : time.browserSeconds)
 			: 0;
 		const excludedSeconds = aiExcludedSeconds + browserExcludedSeconds;
 		const exclRatio = totalH > 0 ? excludedSeconds / 3600 / totalH : 0;
@@ -458,6 +502,7 @@
 			demoUrl: data.project.demoUrl ?? null,
 			codeUrl: data.project.codeUrl,
 			hackatimeProjectKeys: data.project.hackatimeProjectKeys,
+			hindsightProjects: data.project.hindsight?.projects ?? [],
 			tags: normalizeTags(data.project.tags)
 		},
 		author: {
@@ -486,6 +531,7 @@
 					projectBreakdown: hackatime.projectBreakdown
 				}
 			: null,
+		hindsight: hindsightReport,
 		github: github
 			? {
 					isPublic: github.githubIsPublic,
@@ -847,13 +893,16 @@
 					canEditNote={data.canReview}
 					onSaveNote={handleSaveUserNote}
 				/>
+				{#if data.readsHindsight}
+					<HindsightCard section={hindsight} />
+				{/if}
 				<HourBreakdown
-					aggregatedSeconds={hackatime?.hackatime?.totalSeconds ?? 0}
-					truncated={hackatime?.hackatime?.truncated ?? false}
+					aggregatedSeconds={trackedTime?.totalSeconds ?? 0}
+					truncated={trackedTime?.truncated ?? false}
 					shippedHours={shippedDeltaHours}
-					aiSeconds={hackatime?.hackatime?.aiSeconds ?? 0}
-					browserSeconds={hackatime?.hackatime?.browserSeconds ?? 0}
-					aiAndBrowserSeconds={hackatime?.hackatime?.aiAndBrowserSeconds ?? 0}
+					aiSeconds={trackedTime?.aiSeconds ?? 0}
+					browserSeconds={trackedTime?.browserSeconds ?? 0}
+					aiAndBrowserSeconds={trackedTime?.aiAndBrowserSeconds ?? 0}
 					previousShips={(airtable?.airtableRecords ?? [])
 						.filter((r) => isExternalPreviousRecord(r))
 						.map((r) => ({
@@ -867,7 +916,7 @@
 					bind:partialAi
 					bind:excludeBrowsers
 					bind:uncountedShips={uncountedAirtableShips}
-					loading={!hackatime}
+					loading={trackedTimeLoading}
 					class="flex-1"
 				/>
 			</div>
@@ -1039,34 +1088,47 @@
 				</div>
 			{/if}
 
-			{#if data.hackatimeUser && data.project.hackatimeProjectKeys.length > 0}
-				<!-- With only estimates, the card takes the GitHub column's 32rem
-				     instead of sizing the row, and scrolls inside (see the multi wrapper). -->
-				<div
-					class={data.canViewHeartbeats ? '' : 'relative min-h-[32rem]'}
-					style="grid-area: heartbeats"
-				>
-					{#if data.canViewHeartbeats}
-						<!-- The header has no room for it on mobile. -->
-						<FraudReviewBadge review={data.fraudReview} compact class="md:hidden mb-2" />
+			{#if showsHackatimeViewer || data.readsHindsight}
+				<div class="flex flex-col gap-4" style="grid-area: heartbeats">
+					{#if showsHackatimeViewer && data.hackatimeUser}
+						<!-- With only estimates, the card takes the GitHub column's 32rem
+						     instead of sizing the row, and scrolls inside (see the multi wrapper). -->
+						<div class={data.canViewHeartbeats ? '' : 'relative flex-1 min-h-[32rem]'}>
+							{#if data.canViewHeartbeats}
+								<!-- The header has no room for it on mobile. -->
+								<FraudReviewBadge review={data.fraudReview} compact class="md:hidden mb-2" />
+							{/if}
+							<HackatimeViewer
+								class={data.canViewHeartbeats ? '' : 'absolute inset-0'}
+								hackatimeUser={data.hackatimeUser}
+								hackatimeProjectKeys={data.project.hackatimeProjectKeys}
+								programId={data.program.id}
+								canViewHeartbeats={data.canViewHeartbeats}
+								defaultDate={submissionDate}
+								projectBreakdown={hackatime?.projectBreakdown ?? []}
+								markers={reviewMarkers}
+								authorTimezone={data.authorTimezone}
+								hackatimeStartDate={data.project.hackatimeStartDate}
+								{commitAuthorFilter}
+							/>
+						</div>
 					{/if}
-					<HackatimeViewer
-						class={data.canViewHeartbeats ? '' : 'absolute inset-0'}
-						hackatimeUser={data.hackatimeUser}
-						hackatimeProjectKeys={data.project.hackatimeProjectKeys}
-						programId={data.program.id}
-						canViewHeartbeats={data.canViewHeartbeats}
-						defaultDate={data.pendingShip?.submittedAt
-							? new Date(data.pendingShip.submittedAt).toLocaleDateString('sv-SE', {
-									timeZone: data.authorTimezone
-								})
-							: undefined}
-						projectBreakdown={hackatime?.projectBreakdown ?? []}
-						markers={reviewMarkers}
-						authorTimezone={data.authorTimezone}
-						hackatimeStartDate={data.project.hackatimeStartDate}
-						{commitAuthorFilter}
-					/>
+					{#if data.readsHindsight && data.project.hindsight}
+						<!-- Sized like Hackatime's estimates card: it takes the row's height
+						     and scrolls inside. -->
+						<div class="relative flex-1 min-h-[32rem]">
+							<HindsightViewer
+								class="absolute inset-0"
+								programId={data.program.id}
+								projectId={data.project.id}
+								projects={data.project.hindsight.projects}
+								authorTimezone={data.authorTimezone}
+								startDate={data.project.hindsight.startDate}
+								defaultDate={submissionDate}
+								markers={reviewMarkers}
+							/>
+						</div>
+					{/if}
 				</div>
 			{/if}
 		</div>

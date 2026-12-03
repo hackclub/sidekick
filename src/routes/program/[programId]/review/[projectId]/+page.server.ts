@@ -6,6 +6,7 @@ import { redactAuthorIdentity } from '$lib/server/protocol/redact.js';
 import { resolveActorIds } from '$lib/server/actors.js';
 import { getProjectHackatimeStats, getTrustLogs, getUserInfo } from '$lib/server/integrations/hackatime.js';
 import type { TrustLog, UserInfo } from '$lib/server/integrations/hackatime.js';
+import { loadHindsightSection, readsHindsight } from '$lib/server/integrations/hindsight.js';
 import { findRecordsByUrl, airtableRecordUrl, programFromId, redactPii, normalizeUrl as normalizeAirtableUrl } from '$lib/server/integrations/airtable.js';
 import { parseRepoUrl, getCommits, getRepoInfo, getReadme } from '$lib/server/integrations/github.js';
 import { getLapseTimelapses } from '$lib/server/integrations/lapse.js';
@@ -180,6 +181,9 @@ export const load: PageServerLoad = async ({ params, parent }) => {
 		}
 	})();
 
+	// The time the author had when they shipped.
+	const hindsightData = loadHindsightSection(project, { until: pendingShip?.submittedAt });
+
 	const airtableData = (async () => {
 		try {
 			const records = await findRecordsByUrl(project.demoUrl ?? '', project.codeUrl);
@@ -327,8 +331,8 @@ export const load: PageServerLoad = async ({ params, parent }) => {
 		}
 	})();
 
-	// Enqueue checks once hackatime + github + airtable resolve (don't wait for lapse)
-	Promise.all([hackatimeData, airtableData, githubData]).then(([ht, at, gh]) => {
+	// Enqueue checks once the time sources, github and airtable resolve (don't wait for lapse)
+	Promise.all([hackatimeData, airtableData, githubData, hindsightData]).then(([ht, at, gh, hs]) => {
 		log.debug('checks context ready', { projectId: params.projectId });
 		const checkCtx: CheckContext = {
 			project,
@@ -347,6 +351,14 @@ export const load: PageServerLoad = async ({ params, parent }) => {
 							aiSeconds: ht.hackatime?.aiSeconds ?? 0,
 							projectKeys: project.hackatimeProjectKeys,
 							trustLevel: ht.trustLevel
+						}
+					: null,
+			hindsight:
+				hs?.status === 'ok'
+					? {
+							userId: hs.report.userId,
+							held: hs.report.held,
+							effortSeconds: hs.report.total.effortSeconds
 						}
 					: null,
 			github: repo
@@ -635,6 +647,9 @@ export const load: PageServerLoad = async ({ params, parent }) => {
 		timeline: mergedTimeline,
 		pendingCount: stats.pendingReviewCount,
 		hackatimeData,
+		// Known up front, so the Hindsight card renders its skeleton only when it will fill.
+		readsHindsight: readsHindsight(project),
+		hindsightData,
 		airtableData,
 		githubData,
 		lapseData,

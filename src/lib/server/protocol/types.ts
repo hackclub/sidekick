@@ -25,6 +25,18 @@ export interface ProjectTag {
   color?: string;
 }
 
+// Where a project's time lives on Hindsight.
+export interface HindsightLink {
+  // Hindsight project names to total, matched ignoring case. At most 50.
+  projects: string[];
+  // Hindsight user lookup — Slack ID, HCA ID, Hindsight user ID or username.
+  // Falls back to authorId if omitted.
+  userId?: string;
+  // ISO date (YYYY-MM-DD). When set, only time on or after this date counts,
+  // as with hackatimeStartDate. Omit to count the last 366 days.
+  startDate?: string;
+}
+
 export interface Project {
   id: string;
   title: string;
@@ -44,6 +56,9 @@ export interface Project {
   // or after this date when aggregating hours — send your event's start date so
   // pre-event time on reused Hackatime projects doesn't inflate the totals.
   hackatimeStartDate?: string;
+  // The project's time on Hindsight, read next to Hackatime's. Omit for
+  // projects that don't track with Hindsight.
+  hindsight?: HindsightLink;
   ships: Ship[];
   // Optional colored labels shown on the review queue. Omit or send [] for none.
   tags?: ProjectTag[];

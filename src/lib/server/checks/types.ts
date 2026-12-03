@@ -1,6 +1,6 @@
 import type { Project, Ship, TimelineEvent } from '../protocol/types.js';
 
-export type CheckFamily = 'deterministic' | 'hackatime' | 'github' | 'airtable';
+export type CheckFamily = 'deterministic' | 'hackatime' | 'hindsight' | 'github' | 'airtable';
 export type CheckSeverity = 'info' | 'warn' | 'fail' | 'critical';
 
 export interface CheckResult {
@@ -19,6 +19,12 @@ export interface CheckContext {
 		aiSeconds: number;
 		projectKeys: string[];
 		trustLevel: string | null;
+	} | null;
+	hindsight: {
+		userId: string;
+		held: boolean;
+		/** Hands-on plus Watching: the time that counts. */
+		effortSeconds: number;
 	} | null;
 	github: {
 		owner: string;

@@ -2,23 +2,30 @@
 	export type ShareField = 'language' | 'editor' | 'category';
 	/** Per field, each value's share (0–1) of coding time. */
 	export type Shares = Record<ShareField, Record<string, number>>;
+	/** A section of the panel: the field whose shares it shows, under a heading. */
+	export interface ShareSection {
+		field: string;
+		title: string;
+	}
 </script>
 
 <script lang="ts">
-	interface Props {
-		/** Label for the selected day, e.g. "Fri, Jan 31". */
-		dayLabel: string | null;
-		day: Shares | null;
-		allTime: Shares | null;
-	}
-
-	let { dayLabel, day, allTime }: Props = $props();
-
-	const SECTIONS: { field: ShareField; title: string }[] = [
+	const SECTIONS: ShareSection[] = [
 		{ field: 'language', title: 'Languages' },
 		{ field: 'editor', title: 'Editors' },
 		{ field: 'category', title: 'Categories' }
 	];
+
+	interface Props {
+		/** Label for the selected day, e.g. "Fri, Jan 31". */
+		dayLabel: string | null;
+		day: Record<string, Record<string, number>> | null;
+		allTime: Record<string, Record<string, number>> | null;
+		/** Hackatime's languages, editors and categories unless given. */
+		sections?: ShareSection[];
+	}
+
+	let { dayLabel, day, allTime, sections = SECTIONS }: Props = $props();
 
 	// Same palette as HackatimeBreakdown's pies.
 	const COLORS = ['#D47E2F', '#0085B5', '#007706', '#BF0000', '#8B5CF6', '#D946EF'];
@@ -38,7 +45,7 @@
 
 	// Top values by all-time share keep their own colour in both donuts; the
 	// rest fold into "Other" so the colours line up across day and all time.
-	function rows(field: ShareField): Row[] {
+	function rows(field: string): Row[] {
 		const d = day?.[field] ?? {};
 		const a = allTime?.[field] ?? {};
 		const names = [...new Set([...Object.keys(a), ...Object.keys(d)])].sort(
@@ -107,7 +114,7 @@
 {/snippet}
 
 <div class="flex flex-col gap-5 px-5 py-4">
-	{#each SECTIONS as section (section.field)}
+	{#each sections as section (section.field)}
 		{@const sectionRows = rows(section.field)}
 		<section class="flex flex-col gap-2">
 			<h3 class="text-[10px] font-bold text-text-tertiary uppercase tracking-wide">

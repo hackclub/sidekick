@@ -6,12 +6,14 @@
 // reference when consuming an exported project review payload.
 //
 // The export is assembled client-side in the review page from the data the
-// reviewer currently sees. Integration sections (hackatime / github / airtable
-// / lapse / lookout) load asynchronously, so each is `null` until its source
-// resolves — a payload copied early may legitimately have nulls there.
+// reviewer currently sees. Integration sections (hackatime / hindsight /
+// github / airtable / lapse / lookout) load asynchronously, so each is `null`
+// until its source resolves — a payload copied early may legitimately have
+// nulls there.
 // ============================================================================
 
 import type { ProjectTag, TimelineEvent } from '$lib/server/protocol/types.js';
+import type { HindsightTimeReport } from './hindsight.js';
 
 /** Bump when the shape below changes in a backwards-incompatible way. */
 export const PROJECT_DETAILS_EXPORT_SCHEMA_VERSION = 1;
@@ -31,6 +33,11 @@ export interface ProjectDetailsExport {
 	timeline: TimelineEvent[];
 	/** Hackatime coding stats, or null if unavailable / not yet loaded. */
 	hackatime: ProjectExportHackatime | null;
+	/**
+	 * Hindsight's time, or null if the project links no Hindsight projects, the
+	 * author has no account, or it is unavailable / not yet loaded.
+	 */
+	hindsight: HindsightTimeReport | null;
 	/** GitHub repository data, or null if unavailable / not yet loaded. */
 	github: ProjectExportGithub | null;
 	/** Matched Airtable YSWS records, or null if unavailable / not yet loaded. */
@@ -54,6 +61,8 @@ export interface ProjectExportProject {
 	demoUrl: string | null;
 	codeUrl: string;
 	hackatimeProjectKeys: string[];
+	/** Hindsight project names the program linked. Empty if none. */
+	hindsightProjects: string[];
 	/** Colored labels the program attached to the project. Empty if none. */
 	tags: ProjectTag[];
 }

@@ -2,6 +2,7 @@ import { db } from '../db.js';
 import { resolveActorIds } from '../actors.js';
 import { ProtocolError } from '../protocol/client.js';
 import { getProjectHackatimeStats, getTrustLogs } from '../integrations/hackatime.js';
+import { loadHindsightSection } from '../integrations/hindsight.js';
 import {
 	findRecordsByUrl,
 	normalizeUrl,
@@ -73,6 +74,7 @@ export async function buildCaseFile(ctx: McpContext, subject: Subject) {
 		authorProjects,
 		userNote,
 		hackatime,
+		hindsight,
 		github,
 		lapse,
 		myDraft,
@@ -99,6 +101,9 @@ export async function buildCaseFile(ctx: McpContext, subject: Subject) {
 						getTrustLogs(subject.hackatimeUser).catch(() => [])
 					])
 				)
+			: Promise.resolve(null),
+		canSeeTime
+			? loadHindsightSection(project, { until: pendingShip?.submittedAt })
 			: Promise.resolve(null),
 		repo
 			? settle(
@@ -169,6 +174,14 @@ export async function buildCaseFile(ctx: McpContext, subject: Subject) {
 							aiSeconds: hackatimeStats.aiSeconds,
 							projectKeys: project.hackatimeProjectKeys,
 							trustLevel: null
+						}
+					: null,
+			hindsight:
+				hindsight?.status === 'ok'
+					? {
+							userId: hindsight.report.userId,
+							held: hindsight.report.held,
+							effortSeconds: hindsight.report.total.effortSeconds
 						}
 					: null,
 			github:
@@ -249,6 +262,32 @@ export async function buildCaseFile(ctx: McpContext, subject: Subject) {
 						};
 					})();
 
+	// Left out for projects that don't use Hindsight.
+	const hindsightSection = !project.hindsight
+		? undefined
+		: !canSeeTime
+			? { note: 'Your membership cannot view Hindsight details for this program.' }
+			: hindsight === null
+				? undefined
+				: hindsight.status === 'no_account'
+					? { note: 'The author has no Hindsight account.' }
+					: hindsight.status === 'unavailable'
+						? { unavailable: 'Hindsight could not be loaded' }
+						: {
+								effortHours: hours(hindsight.report.total.effortSeconds),
+								handsOnHours: hours(hindsight.report.total.handsOnSeconds),
+								watchingHours: hours(hindsight.report.total.watchingSeconds),
+								unattendedHoursNotCounted: hours(hindsight.report.total.unattendedSeconds),
+								held: hindsight.report.held,
+								countingUntil: pendingShip?.submittedAt ?? 'now',
+								projects: hindsight.report.projects.map((p) =>
+									p.found
+										? `${p.name} ${hours(p.effortSeconds)}h`
+										: `${p.name}: no Hindsight project by this name`
+								),
+								countingFrom: project.hindsight.startDate ?? 'the last 366 days'
+							};
+
 	let lapseSection: unknown = undefined;
 	if (lapse && !('unavailable' in lapse) && lapse.length > 0) {
 		const analyses = await getCachedLapseAfkAnalyses(lapse.map((t) => t.id)).catch(() => []);
@@ -307,6 +346,7 @@ export async function buildCaseFile(ctx: McpContext, subject: Subject) {
 			screenshotUrl: project.screenshotUrl ?? null,
 			platformUrl: project.platformUrl ?? null,
 			hackatimeProjects: project.hackatimeProjectKeys,
+			hindsightProjects: project.hindsight?.projects,
 			tags: project.tags?.map((t) => t.label) ?? []
 		},
 		author: {
@@ -353,6 +393,7 @@ export async function buildCaseFile(ctx: McpContext, subject: Subject) {
 		checks,
 		unifiedYswsDb: unifiedRows,
 		hackatime: hackatimeSection,
+		hindsight: hindsightSection,
 		// Only for those who can see heartbeats, as on the review page.
 		fraudReview: canSeeTime
 			? fraudReview
